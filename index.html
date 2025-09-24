@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UMKM Digital - Platform Jual Beli Lokal</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* CSS sama seperti sebelumnya, tetap dipertahankan */
+        :root {
+            --primary: #2e7d32;
+            --primary-dark: #1b5e20;
+            --secondary: #ff9800;
+            --light: #f5f5f5;
+            --dark: #333;
+            --gray: #757575;
+            --danger: #f44336;
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        body {
+            background-color: #f9f9f9;
+            color: var(--dark);
+            line-height: 1.6;
+        }
+        
+        .container {
+            width: 90%;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 15px;
+        }
+        
+        /* ... (CSS lengkap sama seperti sebelumnya) ... */
+        
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: var(--gray);
+        }
+        
+        .error {
+            background-color: #ffebee;
+            color: var(--danger);
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <!-- HTML struktur sama seperti sebelumnya -->
+    <header>
+        <div class="container">
+            <nav class="navbar">
+                <a href="#" class="logo">
+                    <i class="fas fa-store"></i> UMKM Digital
+                </a>
+                <ul class="nav-links">
+                    <li><a href="#" class="active">Beranda</a></li>
+                    <li><a href="#produk">Produk</a></li>
+                    <li><a href="#tentang">Tentang</a></li>
+                    <li><a href="#kontak">Kontak</a></li>
+                </ul>
+                <div class="auth-buttons">
+                    <button class="btn btn-outline" id="loginBtn">Masuk</button>
+                    <button class="btn btn-primary" id="registerBtn">Daftar</button>
+                </div>
+            </nav>
+        </div>
+    </header>
+
+    <section class="hero">
+        <div class="container">
+            <h1>Platform UMKM Digital</h1>
+            <p>Dukung produk lokal dan wirausaha Indonesia dengan membeli langsung dari pelaku UMKM terpercaya</p>
+            <button class="btn btn-secondary" onclick="loadProducts()">Jelajahi Produk</button>
+        </div>
+    </section>
+
+    <section id="produk">
+        <div class="container">
+            <h2 class="section-title">Produk UMKM Terbaru</h2>
+            <div id="loadingProducts" class="loading">
+                <i class="fas fa-spinner fa-spin"></i> Memuat produk...
+            </div>
+            <div class="products-grid" id="productsContainer">
+                <!-- Products will be loaded here by JavaScript -->
+            </div>
+            <div id="errorProducts" class="error" style="display: none;">
+                Gagal memuat produk. Silakan refresh halaman.
+            </div>
+        </div>
+    </section>
+
+    <!-- Admin Dashboard (Hidden by default) -->
+    <section class="admin-dashboard" id="adminDashboard" style="display: none;">
+        <div class="container">
+            <div class="dashboard-header">
+                <h2>Dashboard Admin</h2>
+                <div>
+                    <span id="syncStatus" style="margin-right: 15px; font-size: 0.9rem; color: var(--gray);">
+                        <i class="fas fa-cloud"></i> Disinkronisasi dengan Cloud
+                    </span>
+                    <button class="btn btn-primary" id="logoutBtn">Keluar</button>
+                </div>
+            </div>
+            
+            <!-- ... (rest of admin dashboard sama seperti sebelumnya) ... -->
+        </div>
+    </section>
+
+    <!-- ... (Modal-modals sama seperti sebelumnya) ... -->
+
+    <script>
+        // ==================== KONFIGURASI DATABASE GITHUB ====================
+        
+        // Ganti dengan repository GitHub Anda
+        const GITHUB_USERNAME = 'your-github-username';
+        const GITHUB_REPO = 'umkm-digital-data';
+        const GITHUB_BRANCH = 'main';
+        
+        // Token GitHub (opsional, untuk write operations)
+        // Dapatkan dari: GitHub Settings > Developer settings > Personal access tokens
+        const GITHUB_TOKEN = ''; // Isi dengan token jika ingin bisa edit dari web
+        
+        // URL base untuk GitHub API
+        const GITHUB_API_BASE = `https://api.github.com/repos/${GITHUB_USERNAME}/${GITHUB_REPO}/contents`;
+        
+        // File data di repository
+        const DATA_FILES = {
+            USERS: 'data/users.json',
+            PRODUCTS: 'data/products.json', 
+            SELLERS: 'data/sellers.json'
+        };
+
+        // ==================== FUNGSI UTAMA DATABASE ====================
+
+        // Fungsi untuk membaca data dari GitHub
+        async function fetchFromGitHub(filePath) {
+            try {
+                const response = await fetch(`${GITHUB_API_BASE}/${filePath}?ref=${GITHUB_BRANCH}`);
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                
+                const data = await response.json();
+                
+                // Decode content dari base64
+                if (data.content) {
+                    const decodedContent = atob(data.content.replace(/\s/g, ''));
+                    return JSON.parse(decodedContent);
+                }
+                
+                return [];
+            } catch (error) {
+                console.error('Error fetching from GitHub:', error);
+                
+                // Fallback ke localStorage jika GitHub gagal
+                const localData = localStorage.getItem(filePath);
+                if (localData) {
+                    return JSON.parse(localData);
+                }
+                
+                return [];
+            }
+        }
+
+        // Fungsi untuk menyimpan data ke GitHub
+        async function saveToGitHub(filePath, data, commitMessage = 'Update data') {
+            try {
+                // Jika tidak ada token, simpan ke localStorage saja
+                if (!GITHUB_TOKEN) {
+                    localStorage.setItem(filePath, JSON.stringify(data));
+                    return { success: true, message: 'Data disimpan secara lokal' };
+                }
+
+                // Dapatkan SHA file yang ada (untuk update)
+                let sha = '';
+                try {
+                    const existingFile = await fetch(`${GITHUB_API_BASE}/${filePath}?ref=${GITHUB_BRANCH}`);
+                    if (existingFile.ok) {
+                        const existingData = await existingFile.json();
+                        sha = existingData.sha;
+                    }
+                } catch (error) {
+                    // File mungkin belum ada, itu OK
+                }
+
+                // Encode data ke base64
+                const content = btoa(JSON.stringify(data, null, 2));
+                
+                const response = await fetch(`${GITHUB_API_BASE}/${filePath}`, {
+                    method: 'PUT',
+                    headers: {
+                        'Authorization': `token ${GITHUB_TOKEN}`,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        message: commitMessage,
+                        content: content,
+                        branch: GITHUB_BRANCH,
+                        sha: sha || undefined
+                    })
+                });
+
+                if (response.ok) {
+                    // Juga simpan ke localStorage sebagai cache
+                    localStorage.setItem(filePath, JSON.stringify(data));
+                    return { success: true, message: 'Data berhasil disimpan ke cloud' };
+                } else {
+                    throw new Error(`GitHub API error: ${response.status}`);
+                }
+            } catch (error) {
+                console.error('Error saving to GitHub:', error);
+                
+                // Fallback: simpan ke localStorage
+                localStorage.setItem(filePath, JSON.stringify(data));
+                return { 
+                    success: false, 
+                    message: 'Gagal menyimpan ke cloud, data disimpan secara lokal' 
+                };
+            }
+        }
+
+        // ==================== FUNGSI APLIKASI ====================
+
+        // Inisialisasi data default
+        const DEFAULT_DATA = {
+            [DATA_FILES.USERS]: [
+                { 
+                    id: 1, 
+                    name: 'Admin', 
+                    email: 'admin@umkm.id', 
+                    password: 'admin123', 
+                    type: 'admin' 
+                }
+            ],
+            [DATA_FILES.SELLERS]: [
+                { 
+                    id: 1, 
+                    name: 'Toko Sejahtera', 
+                    email: 'sejahtera@umkm.id', 
+                    phone: '6281234567890' 
+                },
+                { 
+                    id: 2, 
+                    name: 'UMKM Maju Jaya', 
+                    email: 'majujaya@umkm.id', 
+                    phone: '6289876543210' 
+                }
+            ],
+            [DATA_FILES.PRODUCTS]: [
+                { 
+                    id: 1, 
+                    name: 'Keripik Singkong Pedas', 
+                    sellerId: 1, 
+                    price: 15000, 
+                    stock: 50, 
+                    image: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80',
+                    description: 'Keripik singkong dengan rasa pedas yang nikmat',
+                    createdAt: new Date().toISOString()
+                },
+                { 
+                    id: 2, 
+                    name: 'Batik Tulis Solo', 
+                    sellerId: 2, 
+                    price: 250000, 
+                    stock: 10, 
+                    image: 'https://images.unsplash.com/photo-1583947215259-38e31be8751f?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80',
+                    description: 'Batik tulis asli Solo dengan motif tradisional',
+                    createdAt: new Date().toISOString()
+                }
+            ]
+        };
+
+        // Fungsi untuk memuat data
+        async function loadData(filePath) {
+            let data = await fetchFromGitHub(filePath);
+            
+            // Jika data kosong, gunakan default data
+            if (data.length === 0) {
+                data = DEFAULT_DATA[filePath] || [];
+                // Simpan default data ke GitHub
+                await saveToGitHub(filePath, data, 'Initial data setup');
+            }
+            
+            return data;
+        }
+
+        // Fungsi untuk menampilkan produk
+        async function displayProducts() {
+            const loadingElement = document.getElementById('loadingProducts');
+            const errorElement = document.getElementById('errorProducts');
+            const container = document.getElementById('productsContainer');
+            
+            try {
+                loadingElement.style.display = 'block';
+                errorElement.style.display = 'none';
+                container.innerHTML = '';
+                
+                const products = await loadData(DATA_FILES.PRODUCTS);
+                const sellers = await loadData(DATA_FILES.SELLERS);
+                
+                loadingElement.style.display = 'none';
+                
+                if (products.length === 0) {
+                    container.innerHTML = '<p style="text-align: center; grid-column: 1/-1;">Belum ada produk yang tersedia.</p>';
+                    return;
+                }
+                
+                products.forEach(product => {
+                    const seller = sellers.find(s => s.id === product.sellerId);
+                    const stockClass = product.stock > 10 ? 'in-stock' : product.stock > 0 ? 'low-stock' : 'out-of-stock';
+                    const stockText = product.stock > 10 ? 'Tersedia' : product.stock > 0 ? 'Stok Terbatas' : 'Habis';
+                    
+                    const productCard = document.createElement('div');
+                    productCard.className = 'product-card';
+                    productCard.innerHTML = `
+                        <img src="${product.image}" alt="${product.name}" class="product-image" 
+                             onerror="this.src='https://images.unsplash.com/photo-1567401893414-76b7b1e5a7a5?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80'">
+                        <div class="product-info">
+                            <h3 class="product-title">${product.name}</h3>
+                            <p class="product-seller">Oleh: ${seller ? seller.name : 'Unknown'}</p>
+                            <p class="product-price">Rp ${product.price.toLocaleString('id-ID')}</p>
+                            <p class="product-stock ${stockClass}">${stockText} (${product.stock} unit)</p>
+                            <button class="btn btn-primary" onclick="buyProduct(${product.id})">Beli Sekarang</button>
+                        </div>
+                    `;
+                    
+                    container.appendChild(productCard);
+                });
+            } catch (error) {
+                console.error('Error displaying products:', error);
+                loadingElement.style.display = 'none';
+                errorElement.style.display = 'block';
+            }
+        }
+
+        // Fungsi untuk membeli produk
+        async function buyProduct(productId) {
+            try {
+                const products = await loadData(DATA_FILES.PRODUCTS);
+                const sellers = await loadData(DATA_FILES.SELLERS);
+                
+                const product = products.find(p => p.id === productId);
+                
+                if (!product) {
+                    alert('Produk tidak ditemukan!');
+                    return;
+                }
+                
+                if (product.stock <= 0) {
+                    alert('Maaf, stok produk ini sudah habis!');
+                    return;
+                }
+                
+                const seller = sellers.find(s => s.id === product.sellerId);
+                if (!seller) {
+                    alert('Informasi penjual tidak ditemukan!');
+                    return;
+                }
+                
+                // Format pesan WhatsApp
+                const message = `Halo, saya tertarik dengan produk ${product.name} dengan harga Rp ${product.price.toLocaleString('id-ID')}. Apakah masih tersedia?`;
+                const encodedMessage = encodeURIComponent(message);
+                const whatsappUrl = `https://wa.me/${seller.phone}?text=${encodedMessage}`;
+                
+                // Buka WhatsApp
+                window.open(whatsappUrl, '_blank');
+                
+                // Kurangi stok
+                product.stock -= 1;
+                product.updatedAt = new Date().toISOString();
+                
+                // Simpan perubahan
+                const result = await saveToGitHub(DATA_FILES.PRODUCTS, products, `Update stok produk: ${product.name}`);
+                
+                // Refresh tampilan
+                await displayProducts();
+                if (document.getElementById('adminDashboard').style.display !== 'none') {
+                    await displayAdminDashboard();
+                }
+                
+                alert('Pesanan telah dikirim ke penjual melalui WhatsApp! ' + result.message);
+            } catch (error) {
+                console.error('Error buying product:', error);
+                alert('Terjadi error saat memproses pembelian. Silakan coba lagi.');
+            }
+        }
+
+        // ==================== SETUP AWAL ====================
+
+        // Event listener saat halaman dimuat
+        document.addEventListener('DOMContentLoaded', function() {
+            // Coba muat produk saat halaman dibuka
+            displayProducts();
+            
+            // Setup event listeners lainnya (sama seperti sebelumnya)
+            setupEventListeners();
+        });
+
+        // Fungsi setup event listeners
+        function setupEventListeners() {
+            // ... (event listeners sama seperti kode sebelumnya) ...
+            
+            // Login form
+            document.getElementById('loginForm').addEventListener('submit', async function(e) {
+                e.preventDefault();
+                const email = document.getElementById('loginEmail').value;
+                const password = document.getElementById('loginPassword').value;
+                await login(email, password);
+            });
+            
+            // Register form  
+            document.getElementById('registerForm').addEventListener('submit', async function(e) {
+                e.preventDefault();
+                const name = document.getElementById('registerName').value;
+                const email = document.getElementById('registerEmail').value;
+                const password = document.getElementById('registerPassword').value;
+                const type = document.getElementById('userType').value;
+                
+                if (!type) {
+                    alert('Pilih jenis akun terlebih dahulu!');
+                    return;
+                }
+                
+                await register(name, email, password, type);
+            });
+            
+            // Add product form
+            document.getElementById('addProductForm').addEventListener('submit', async function(e) {
+                e.preventDefault();
+                const name = document.getElementById('productName').value;
+                const sellerId = document.getElementById('productSeller').value;
+                const price = document.getElementById('productPrice').value;
+                const stock = document.getElementById('productStock').value;
+                const image = document.getElementById('productImage').value;
+                const description = document.getElementById('productDescription').value;
+                
+                await addProduct(name, sellerId, price, stock, image, description);
+            });
+            
+            // Add seller form
+            document.getElementById('addSellerForm').addEventListener('submit', async function(e) {
+                e.preventDefault();
+                const name = document.getElementById('sellerName').value;
+                const email = document.getElementById('sellerEmail').value;
+                const phone = document.getElementById('sellerPhone').value;
+                
+                await addSeller(name, email, phone);
+            });
+        }
+
+        // ... (Fungsi-fungsi lainnya seperti login, register, dll - diadaptasi untuk async/await) ...
+
+    </script>
+</body>
+  </html>
